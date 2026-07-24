@@ -81,3 +81,89 @@ def test_set_pose_tracks_twist_metadata():
 def test_get_backend_mock():
     set_mode("mock")
     assert get_backend().name == "mock"
+
+def test_state_consistency_after_spawn_delete():
+    """Test that state is consistent across tools after spawn/delete."""
+    b = MockBackend()
+    
+    # Initial state
+    assert b.doctor()["ok"] is True
+    assert b.doctor()["model_count"] == 3
+    assert b.world_info()["model_count"] == 3
+    assert b.snapshot()["model_count"] == 3
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    # Both worlds should show appropriate model counts
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    # When in shapes_demo world, shapes_demo shows current count, fleet shows default
+    assert w_shapes["model_count"] == 3
+    assert w_fleet["model_count"] == 4
+    
+    # Spawn a model
+    spawn_result = b.spawn("test_model", "box", 1.0, 2.0, 0.5)
+    assert spawn_result["ok"] is True
+    assert b.doctor()["model_count"] == 4
+    assert b.world_info()["model_count"] == 4
+    assert b.snapshot()["model_count"] == 4
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    assert w_shapes["model_count"] == 4  # updated
+    assert w_fleet["model_count"] == 4   # unchanged (fleet default)
+    
+    # Delete the model
+    delete_result = b.delete("test_model")
+    assert delete_result["ok"] is True
+    assert b.doctor()["model_count"] == 3
+    assert b.world_info()["model_count"] == 3
+    assert b.snapshot()["model_count"] == 3
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    assert w_shapes["model_count"] == 3  # back to 3
+    assert w_fleet["model_count"] == 4   # fleet default unchanged
+
+def test_spawn_delete_in_fleet_world():
+    """Test spawn/delete consistency in fleet world."""
+    b = MockBackend()
+    b.seed_demo(profile="fleet")  # Start with fleet world
+    
+    # Initial fleet state: 4 models
+    assert b.doctor()["model_count"] == 4
+    assert b.world_info()["model_count"] == 4
+    assert b.snapshot()["model_count"] == 4
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    assert w_shapes["model_count"] == 3   # shapes default
+    assert w_fleet["model_count"] == 4    # current count
+    
+    # Spawn in fleet world
+    spawn_result = b.spawn("fleet_test", "sphere", 0.0, 0.0, 0.5)
+    assert spawn_result["ok"] is True
+    assert b.doctor()["model_count"] == 5
+    assert b.world_info()["model_count"] == 5
+    assert b.snapshot()["model_count"] == 5
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    assert w_shapes["model_count"] == 3   # shapes default unchanged
+    assert w_fleet["model_count"] == 5    # updated
+    
+    # Delete in fleet world
+    delete_result = b.delete("fleet_test")
+    assert delete_result["ok"] is True
+    assert b.doctor()["model_count"] == 4
+    assert b.world_info()["model_count"] == 4
+    assert b.snapshot()["model_count"] == 4
+    worlds = b.list_worlds()
+    assert worlds["ok"] is True
+    w_shapes = next(w for w in worlds["worlds"] if w["name"] == "shapes_demo")
+    w_fleet = next(w for w in worlds["worlds"] if w["name"] == "fleet_demo")
+    assert w_shapes["model_count"] == 3   # shapes default
+    assert w_fleet["model_count"] == 4    # back to fleet count
